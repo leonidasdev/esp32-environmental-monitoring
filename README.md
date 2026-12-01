@@ -1,435 +1,204 @@
-# ESP32 Environmental Monitoring System
-
-A low-power environmental monitoring IoT system based on ESP32 with wireless mesh networking, cloud integration, and ultra-low-power sensor reading capabilities.
-
-## Overview
-
-This project implements a distributed environmental monitoring system using ESP32-WROOM-32 microcontrollers. The system features a mesh network topology with sensor nodes that communicate through ESP-NOW protocol, and a gateway that bridges the mesh network to ThingsBoard IoT platform via MQTT.
-
-Key highlights:
-- **Ultra-low power consumption**: 1.86 mA average, enabling 45+ days of battery operation
-- **ULP Coprocessor**: Reads sensors during deep sleep (15 µA)
-- **Custom mesh protocol**: Encrypted ESP-NOW networking with ChaCha20-Poly1305
-- **Web-based provisioning**: Configure devices via WiFi Access Point
-- **OTA updates**: Over-the-air firmware updates distributed through mesh network
-- **Real-time monitoring**: Historical and live data visualization on ThingsBoard
-
-## Features
-
-### Hardware Support
-- **4 Digilent Pmod Sensors**:
-  - **Pmod HYGRO** (410-347): I²C Temperature & Humidity sensor
-  - **Pmod AQS** (410-386): I²C Air Quality (CO₂ & VOC) sensor
-  - **Pmod MIC3** (410-312): SPI Noise/Sound level sensor
-  - **Pmod ALS** (410-286): SPI Ambient Light sensor
-
-### Software Features
-- **ESP-NOW Mesh Networking**: Star topology with encrypted communication
-- **ULP Assembly Programming**: 447 lines of optimized I²C/SPI bit-banging code
-- **Deep Sleep Management**: 2.17% duty cycle for sensor nodes
-- **NVS Configuration Storage**: Persistent device settings
-- **Web Provisioning Interface**: HTML/CSS/JS configuration portal
-- **ThingsBoard Integration**: MQTT Device API for cloud telemetry
-- **OTA Firmware Updates**: Chunk-based distribution via mesh network
-- **RTC Memory Buffering**: 350-reading buffer (58 minutes autonomy)
-
-## Architecture
-
-```
-┌──────────────────┐
-│  Sensor Node 1   │───┐
-│  (ESP32 + 4x     │   │
-│   Pmod Sensors)  │   │
-└──────────────────┘   │
-                       │     ESP-NOW Mesh
-┌──────────────────┐   │    (ChaCha20-Poly1305)
-│  Sensor Node 2   │───┼────────────────────┐
-└──────────────────┘   │                    │
-                       │              ┌─────▼──────┐
-┌──────────────────┐   │              │  Gateway   │
-│  Sensor Node N   │───┘              │  (ESP32)   │
-└──────────────────┘                  └─────┬──────┘
-                                            │
-                                       WiFi │ MQTT
-                                            │
-                                      ┌─────▼──────────┐
-                                      │  ThingsBoard   │
-                                      │  IoT Platform  │
-                                      └────────────────┘
-```
-
-### System Components
-
-#### Sensor Nodes
-- Read environmental data every 10 seconds using ULP coprocessor
-- Store readings in RTC memory (survives deep sleep)
-- Wake up every 1 minute to transmit data batch via ESP-NOW
-- Support OTA firmware updates from gateway
-- Average power consumption: 1.86 mA
-
-#### Gateway
-- Receives telemetry from all sensor nodes
-- Forwards data to ThingsBoard via MQTT
-- Distributes OTA firmware updates to nodes
-- Synchronizes time via SNTP
-- Manages mesh network coordination
-
-## Hardware Requirements
-
-### Main Components
-- **ESP32-WROOM-32** (1x Gateway + Nx Sensor Nodes)
-- **Digilent Pmod HYGRO** (410-347) - I²C Temperature & Humidity
-- **Digilent Pmod AQS** (410-386) - I²C Air Quality (CO₂ & VOC)
-- **Digilent Pmod MIC3** (410-312) - SPI Noise Level
-- **Digilent Pmod ALS** (410-286) - SPI Ambient Light
-
-### Pin Connections
-
-| Function | GPIO | RTC GPIO | Description |
-|----------|------|----------|-------------|
-| I²C SDA | 26 | RTC_GPIO7 | Pmod HYGRO & AQS Data |
-| I²C SCL | 25 | RTC_GPIO6 | Pmod HYGRO & AQS Clock |
-| SPI MISO | 27 | RTC_GPIO17 | Pmod MIC3 & ALS Data |
-| SPI SCK | 32 | RTC_GPIO9 | Pmod MIC3 & ALS Clock |
-| CS MIC3 | 13 | - | Chip Select Noise Sensor |
-| CS ALS | 14 | - | Chip Select Light Sensor |
-
-### Sensor Specifications
-
-| Sensor | Interface | Address/CS | Measurement | Resolution | Range |
-|--------|-----------|------------|-------------|------------|-------|
-| Pmod HYGRO | I²C | 0x40 | Temperature | 14-bit | -40°C to +125°C |
-| Pmod HYGRO | I²C | 0x40 | Humidity | 14-bit | 0-100% RH |
-| Pmod AQS | I²C | 0x5B | CO₂ | 16-bit | 400-8192 ppm |
-| Pmod AQS | I²C | 0x5B | VOC | 16-bit | 0-1187 ppb |
-| Pmod MIC3 | SPI | GPIO 13 | Noise | 12-bit | 0-4095 |
-| Pmod ALS | SPI | GPIO 14 | Luminosity | 8-bit | 0-255 lux |
-
-## Software Requirements
-
-### Development Environment
-- **ESP-IDF**: v5.5.1 or higher
-- **Python**: 3.8+ (for ESP-IDF tools)
-- **Git**: For repository cloning
-
-### Dependencies (Auto-managed by ESP-IDF Component Manager)
-- **FreeRTOS**: Real-time operating system
-- **mbedTLS**: ChaCha20-Poly1305 encryption
-- **ESP-NOW**: Wireless mesh protocol
-- **MQTT Client**: ThingsBoard communication
-- **HTTP Server**: Web provisioning interface
-- **NVS**: Non-volatile configuration storage
-- **ULP**: Ultra-low-power coprocessor
-- **cJSON**: JSON parsing and generation
-
-### Custom Components
-- **wmesh v0.1.0**: ESP-NOW mesh networking with encryption (473 lines)
-- **thingsboard v0.1.0**: MQTT Device API client for ThingsBoard
-
-## Installation
-
-### 1. Clone Repository
-```bash
-git clone https://github.com/leonidasdev/esp32-environmental-monitoring.git
-cd esp32-environmental-monitoring
-```
-
-### 2. Install ESP-IDF
-Follow the [ESP-IDF Getting Started Guide](https://docs.espressif.com/projects/esp-idf/en/v5.5.1/esp32/get-started/index.html)
-
-```bash
-# Linux/macOS
-. $HOME/esp/esp-idf/export.sh
-
-# Windows PowerShell
-.$HOME/esp/esp-idf/export.ps1
-```
-
-### 3. Configure Project
-```bash
-idf.py menuconfig
-```
-
-Key configuration options:
-- **Component config → SPV Config**: Device role, wake interval, sensor pins
-- **Component config → wmesh**: Encryption algorithm, network settings
-- **Component config → thingsboard**: ThingsBoard server hostname
-
-### 4. Build Firmware
-```bash
-idf.py build
-```
-
-### 5. Flash to ESP32
-```bash
-# Flash and monitor
-idf.py -p COM3 flash monitor  # Windows
-idf.py -p /dev/ttyUSB0 flash monitor  # Linux
-
-# Flash only
-idf.py -p COM3 flash
-```
-
-## Configuration
-
-### Initial Setup (Provisioning Mode)
-
-1. **First boot**: Device starts in Access Point mode
-2. **Connect to WiFi**: `SPV-XXXXXXXX` (SSID based on MAC address)
-3. **Open browser**: Navigate to `http://192.168.4.1`
-4. **Configure device**:
-   - Device Name
-   - Role (Gateway or Node)
-   - WiFi Credentials (Gateway only)
-   - ThingsBoard Token (Gateway only)
-   - Mesh Network Key (32-byte hex)
-5. **Save**: Device reboots with new configuration
-
-### Configuration Parameters
-
-```c
-typedef struct {
-    char name[32];                  // Device name
-    spv_config_role_t role;         // GATEWAY or NODE
-    char wifi_ssid[32];             // WiFi SSID (gateway)
-    char wifi_password[64];         // WiFi password (gateway)
-    char thingsboard_token[20];     // ThingsBoard access token
-    uint8_t mesh_key[32];           // Mesh encryption key
-} spv_config_t;
-```
-
-### Persistent Storage
-Configuration is stored in NVS partition (`spv_config`) and persists across reboots and firmware updates.
-
-## Usage
-
-### Sensor Node Operation
-
-1. **Cold Boot**:
-   - Initializes sensors and ULP coprocessor
-   - Starts ULP program for autonomous sensor reading
-   - Joins mesh network
-   - Waits for gateway beacon
-
-2. **Normal Operation Cycle** (every 60 seconds):
-   - Deep sleep: 58.7 seconds (15 µA)
-   - Wake up: ESP32 CPU starts
-   - Read buffer: 6 accumulated readings from RTC memory
-   - Transmit: Send batch to gateway via ESP-NOW (~1.3s)
-   - Confirm: Wait for acknowledgment
-   - Sleep: Return to deep sleep
-
-3. **ULP Autonomous Operation** (during sleep):
-   - Wake every 10 seconds
-   - Read all 4 sensors via I²C/SPI
-   - Store in RTC memory buffer
-   - Return to ULP sleep
-
-### Gateway Operation
-
-1. **Startup**:
-   - Connect to WiFi
-   - Synchronize time via SNTP
-   - Connect to ThingsBoard MQTT broker
-   - Start mesh network
-
-2. **Data Collection**:
-   - Receive telemetry from sensor nodes
-   - Add Unix timestamps to readings
-   - Forward to ThingsBoard in JSON format
-
-3. **OTA Distribution**:
-   - Check ThingsBoard for firmware updates
-   - Download new firmware binary
-   - Broadcast OTA start message to nodes
-   - Send firmware chunks via ESP-NOW
-   - Verify successful updates
-
-### ThingsBoard Integration
-
-#### Telemetry Format
-```json
-[
-  {
-    "node_name": {
-      "ts": 1702584000000,
-      "values": {
-        "temperature": 25.3,
-        "humidity": 45.2,
-        "co2": 450,
-        "voc": 120,
-        "noise": 2048,
-        "luminosity": 128
-      }
-    }
-  }
-]
-```
-
-#### MQTT Topics
-- **Telemetry**: `v1/devices/me/telemetry`
-- **OTA Attributes**: `v1/devices/me/attributes/shared`
-
-## Power Consumption
-
-### Sensor Node Power Profile
-
-| State | Current | Duration | Duty Cycle |
-|-------|---------|----------|------------|
-| Deep Sleep | 15 µA | 58.7 s/min | 97.83% |
-| Active (Tx) | 85 mA | 1.3 s/min | 2.17% |
-| **Average** | **1.86 mA** | - | - |
-
-### Battery Life Estimates
-
-| Battery Capacity | Autonomy |
-|-----------------|----------|
-| 2000 mAh | 45 days |
-| 3000 mAh | 67 days |
-| 5000 mAh | 112 days |
-
-### Power Optimization Features
-
-1. **ULP Coprocessor**: Sensors read during deep sleep
-2. **RTC Memory Buffer**: 350-reading capacity (58 minutes)
-3. **Batch Transmission**: Multiple readings per wake cycle
-4. **Synchronized Wake**: Coordinated gateway-node timing
-5. **Assembly Code**: Optimized I²C/SPI bit-banging (447 lines)
-
-## OTA (Over-The-Air) Updates
-
-### Update Process
-
-1. **Gateway** checks ThingsBoard for new firmware version
-2. **Download** firmware binary via HTTP
-3. **Broadcast** OTA start message with version and size
-4. **Chunk Distribution** (configurable chunk size)
-5. **Node Verification** and flash write
-6. **Reboot** to new firmware
-
-### OTA Configuration
-
-```c
-CONFIG_SPV_OTA_SERVICE_CHUNK_SIZE=512  // Bytes per chunk
-CONFIG_SPV_OTA_SERVICE_ID=0x01         // Service identifier
-```
-
-### Security
-- Firmware signed with ESP32 secure boot (optional)
-- Encrypted transmission via ChaCha20-Poly1305
-- Version verification before flash
-
-## Project Structure
-
-```
-esp32-environmental-monitoring/
-├── CMakeLists.txt                  # Top-level CMake configuration
-├── sdkconfig                       # ESP-IDF configuration
-├── partitions.csv                  # Flash partition table
-├── README.md                       # This file
-│
-├── components/                     # Custom components
-│   ├── wmesh/                      # ESP-NOW mesh networking
-│   │   ├── src/
-│   │   │   ├── wmesh.c            # Mesh management (473 lines)
-│   │   │   ├── encryption.c       # ChaCha20-Poly1305 (308 lines)
-│   │   │   ├── peer.c             # Peer management
-│   │   │   └── storage.c          # NVS peer storage
-│   │   ├── include/wmesh/
-│   │   ├── idf_component.yml      # Component metadata
-│   │   └── Kconfig                # Configuration options
-│   │
-│   └── thingsboard/                # ThingsBoard MQTT client
-│       ├── src/
-│       │   ├── connection.c       # MQTT connection
-│       │   ├── gateway_telemetry.c # JSON telemetry formatting
-│       │   └── ota.c              # OTA metadata retrieval
-│       ├── include/thingsboard/
-│       └── idf_component.yml
-│
-├── main/                           # Main application
-│   ├── project.c                  # Application entry point
-│   │
-│   ├── config/                    # Configuration management
-│   │   ├── persistence.c          # NVS storage
-│   │   └── provisioning.c         # Web provisioning
-│   │
-│   ├── nodes/                     # Node logic
-│   │   ├── gateway.c              # Gateway application (442 lines)
-│   │   ├── node.c                 # Sensor node application (342 lines)
-│   │   └── common.c               # Shared utilities
-│   │
-│   ├── sensors/                   # Sensor management
-│   │   ├── sensors.c              # Initialization and configuration
-│   │   ├── ulp.c                  # ULP management
-│   │   ├── ulp.S                  # ULP main loop (210 lines)
-│   │   ├── i2c.S                  # Software I²C (178 lines)
-│   │   └── spi.S                  # Software SPI (59 lines)
-│   │
-│   ├── services/                  # Mesh services
-│   │   ├── gateway.c              # Gateway service protocol
-│   │   ├── telemetry.c            # Telemetry service
-│   │   └── ota.c                  # OTA service
-│   │
-│   ├── webserver/                 # Web provisioning server
-│   │   ├── webserver.c            # HTTP server
-│   │   ├── request.c              # Request parsing
-│   │   └── fs/                    # Filesystem management
-│   │
-│   ├── wifi/                      # WiFi management
-│   │   ├── config.c               # WiFi initialization
-│   │   ├── sta_connect.c          # Station mode connection
-│   │   └── scan.c                 # Network scanning
-│   │
-│   ├── ota/                       # OTA management
-│   │   ├── ota.c                  # Flash operations
-│   │   └── http.c                 # HTTP download
-│   │
-│   └── time/                      # Time synchronization
-│       └── clock.c                # SNTP and RTC
-│
-├── fs/web/                        # Web interface files
-│   ├── index.htm                  # Configuration form
-│   ├── script.js                  # Client-side logic
-│   └── styles.css                 # Responsive styling
-│
-└── scripts/                       # Build tools
-    └── gen_kconfig_sensor_pins.py # Auto-generate GPIO configs
-```
-
-## Code Statistics
-
-- **Total Lines**: ~5,000+
-- **Assembly Code**: 447 lines (ULP I²C/SPI)
-- **Custom Components**: 2 (wmesh, thingsboard)
-- **Main Application Files**: 45+ C/H files
-- **Web Interface**: 3 files (HTML/CSS/JS)
-
-## Development Team
-
-- **Andrei Daniel Cazacu**
-- **Gabriel Gutiérrez Fuentes**
-- **Leonardo Chen Jin**
-- **Santiago Marian Molina**
-
-**Course**: Sistemas Basados en Computadoras 2025
-
-## License
-
-This project is licensed under the Apache 2.0 License. See the [LICENSE](./LICENSE) file for details.
-
-## Acknowledgments
-
-- **ESP-IDF**: Espressif IoT Development Framework
-- **ThingsBoard**: Open-source IoT platform
-- **Digilent**: Pmod sensor modules
-- **mbedTLS**: Cryptography library
-
-## Support
-
-For issues, questions, or contributions, please open an issue on the [GitHub repository](https://github.com/leonidasdev/esp32-environmental-monitoring).
+# Supervisión de Paramentos Verticales (SPV)
+
+**Sistemas Basados en Computador (SBC) · Grado en Ingeniería de Computadores**  
+ETSI Sistemas Informáticos · Universidad Politécnica de Madrid
+
+> Ejemplo de README elaborado a partir de la memoria y la presentación del grupo. Borrador pendiente de contraste con el código fuente y de validación por el equipo.
+
+## 1. Identificación del grupo
+
+- **Identificador:** SBC25M02
+- **Curso académico:** 2025/2026
+- **Repositorio:** [esp32-environmental-monitoring](https://github.com/leonidasdev/esp32-environmental-monitoring)
+- **Sitio del grupo:** [SharePoint SBC25M02](https://upm365.sharepoint.com/sites/SBC25M02)
+
+| Miembro | Nombre y apellidos |
+| --- | --- |
+| 1 | Andrei Daniel Cazacu |
+| 2 | Leonardo Chen Jin |
+| 3 | Gabriel Gutiérrez Fuentes |
+| 4 | Santiago Marián Molina |
+
+## 2. Objetivo del proyecto
+
+Desarrollar una red de nodos de monitorización ambiental que permita estudiar el efecto de los bosques urbanos sobre los edificios. Los dispositivos se podrían instalar en interiores y exteriores, a diferentes alturas y orientaciones, para medir temperatura, humedad, calidad del aire (indicador de CO₂), luminosidad y ruido.
+
+La entrega contempla dos dispositivos basados en ESP32: un nodo sensor y un gateway. El gateway recibe las lecturas y las envía a ThingsBoard para visualizarlas y generar alertas; también se ofrece interacción mediante Telegram. El diseño se plantea como escalable para un futuro despliegue en el Campus Sur de la UPM.
+
+## 3. Prototipo final
+
+![Montaje real del prototipo sobre protoboard](docs/img/prototipo.jpg)
+
+*Fotografía del montaje incluida en la memoria del proyecto (p. 2).*
+
+## 4. Lista de componentes (Bill of Materials, BOM)
+
+| Ref. | Componente / modelo | Cantidad total | Función |
+| --- | --- | ---: | --- |
+| U1–U2 | ESP32-WROOM-32 | 2 | Procesamiento y comunicaciones |
+| S1–S2 | Pmod HYGRO (HDC1080) | 2 | Temperatura y humedad (I²C) |
+| S3–S4 | Digilent Pmod AQS (410-386) | 2 | Calidad del aire / indicador de CO₂ (I²C) |
+| S5–S6 | Pmod MIC3 | 2 | Ruido ambiental (SPI) |
+| S7–S8 | Pmod ALS | 2 | Luminosidad (SPI) |
+| M1–M2 | Protoboard | 2 | Montaje y conexiones |
+| M3 | Cables Dupont macho-macho | No indicada | Interconexión |
+
+Los componentes figuran en el inventario de la asignatura. La alimentación externa, las cantidades de cables y las hojas de datos quedan pendientes de documentar. La presentación contiene una errata al repetir Pmod HYGRO en la fila de CO₂: se ha utilizado el modelo Pmod AQS que figura en la BOM y en el esquema de la memoria. Queda por confirmar en el código la naturaleza exacta del valor de CO₂ reportado y su conversión.
+
+## 5. Arquitectura del sistema (SysML)
+
+### 5.1. Diagrama de componentes
+
+![Diagrama conceptual de definición de bloques](docs/img/sysml-bdd.svg)
+
+*Propuesta de BDD con notación de bloques SysML, derivada de la memoria y la presentación. No es un modelo SysML original del grupo ni ha sido validado en una herramienta de modelado SysML.*
+
+- [Fuente editable del dibujo (Graphviz DOT)](docs/sysml-bdd.dot). Pendiente: modelo SysML nativo e IBD con puertos y flujos.
+- **Nodo sensor:** adquisición, almacenamiento temporal y envío de lecturas al gateway mediante la red ESP-NOW.
+- **Gateway:** adquisición propia, recepción de lecturas, conexión Wi-Fi a Internet y comunicación con ThingsBoard mediante MQTT.
+- **ThingsBoard:** telemetría, visualización, reglas y alarmas; integración con Telegram.
+- **Telegram:** notificaciones y consulta de la última telemetría de un dispositivo.
+
+Según la presentación, el ULP realiza lecturas cada 10 segundos y el nodo transmite lotes aproximadamente cada minuto. El búfer RTC almacena hasta 350 lecturas (unos 58 minutos de muestreo sin conexión). El sistema asigna marcas temporales Unix a las lecturas y usa sincronización NTP.
+
+## 6. Diseño electrónico y conexiones
+
+### 6.1. Circuito esquemático
+
+![Esquema de conexiones ESP32 y módulos Pmod](docs/img/esquema.png)
+
+- **Herramienta:** Cirkit Designer IDE (memoria, p. 4).
+- **Proyecto editable:** pendiente de incorporar.
+
+El circuito combina dos sensores I²C y dos SPI, alimentados a 3,3 V según el dibujo. Los sensores SPI comparten reloj y línea de datos de salida, con una selección independiente para cada uno.
+
+### 6.2. Pinout de conexiones
+
+| Pin ESP32 | Componente(s) | Pin periférico | Señal / función |
+| --- | --- | --- | --- |
+| GPIO32 | Pmod AQS, Pmod HYGRO | SCL | I²C: reloj |
+| GPIO33 | Pmod AQS, Pmod HYGRO | SDA | I²C: datos |
+| GPIO25 | Pmod MIC3, Pmod ALS | SCK | SPI: reloj |
+| GPIO26 | Pmod MIC3, Pmod ALS | MISO / SDO | SPI: datos hacia ESP32 |
+| GPIO13 | Pmod MIC3 | SS | Selección del micrófono |
+| GPIO14 | Pmod ALS | CS | Selección del sensor de luz |
+| 3V3 | Todos los Pmod | VCC | Alimentación 3,3 V |
+| GND | Todos los Pmod | GND | Masa común |
+| GND | Pmod AQS | W/R | Conexión a masa según el esquema |
+
+GPIO32 y GPIO33 se indican explícitamente en la memoria (p. 5). El resto se ha transcrito del esquema electrónico (p. 4 y diapositiva 7). Es necesario contrastar todo el pinout, la configuración de los puentes del AQS y las conexiones de la cadena I²C con el firmware y el montaje real antes de reproducir el circuito.
+
+## 7. Casos de uso y vídeos demostrativos
+
+**[Vídeo general del proyecto en SharePoint](https://upm365.sharepoint.com/:v:/s/SBC25M02/IQAL5uSFyIjdT7-Fa2EB3m3uASj1YkSsfcDFw9BjXefgryU?e=B9o63v)**
+
+La memoria aporta un vídeo general. Los siguientes casos se han formulado a partir de las funciones documentadas; falta comprobar el vídeo, asignar marcas temporales y registrar el resultado de cada prueba.
+
+| ID | Caso de uso | Acción del usuario o evento | Resultado esperado | Vídeo / minuto |
+| --- | --- | --- | --- | --- |
+| CU-01 | Configurar un dispositivo | Conectarse al AP y seleccionar nombre y rol | Se guardan los parámetros y se inicia con el rol elegido | Pendiente |
+| CU-02 | Recoger y enviar telemetría | El nodo realiza lecturas y las envía al gateway | Las lecturas llegan a ThingsBoard con fecha y dispositivo | Pendiente |
+| CU-03 | Consultar datos ambientales | Abrir el panel del nodo | Se visualizan valores actuales e históricos | Pendiente |
+| CU-04 | Recibir una alerta | Se supera una condición de alarma de calidad del aire | ThingsBoard genera una alarma y Telegram notifica al usuario | Pendiente |
+| CU-05 | Consultar un nodo por Telegram | Enviar `/info <deviceName>` | El bot devuelve la última telemetría disponible | Pendiente |
+| CU-06 | Actualizar el firmware | Publicar una nueva versión de firmware | El gateway detecta la actualización y la aplica | Pendiente |
+| CU-07 | Ahorrar energía y almacenar lecturas | El dispositivo entra en deep sleep | El ULP obtiene lecturas y se conservan hasta el siguiente envío | Pendiente |
+
+## 8. Retos de la asignatura
+
+Estado provisional basado en la documentación: **Sí** significa que la funcionalidad se describe como implementada; **No*** indica que no consta su implementación (pendiente de confirmación). No equivale a una auditoría del código ni a una prueba independiente.
+
+| Reto | ¿Implementado? | Descripción / evidencia |
+| --- | :---: | --- |
+| Sensores | Sí | Cuatro módulos; temperatura, humedad, calidad del aire, ruido y luz (CU-02) |
+| Actuadores | No* | No figuran actuadores físicos en la BOM |
+| Plataforma IoT | Sí | ThingsBoard mediante MQTT (CU-02, CU-03) |
+| ↳ Paneles de monitorización de datos | Sí | Paneles por dispositivo e históricos (CU-03) |
+| ↳ Alarmas y reglas | Sí | Rule chains, alarmas y notificaciones (CU-04) |
+| Punto de acceso para configurar Wi-Fi y/u otros parámetros | Sí | Servidor web, nombre, rol, credenciales Wi-Fi y parámetros de red en NVS (CU-01) |
+| Telegram unidireccional | Sí | Envío autónomo de telemetría y alertas (CU-04) |
+| Telegram bidireccional | Sí | Comando `/info <deviceName>` y respuesta (CU-05) |
+| Bluetooth | No* | No consta utilización; ESP-NOW no es Bluetooth |
+| Actualización remota de firmware (OTA) | Sí | Comprobación de versiones desde ThingsBoard; falta evidencia de actualización completa y alcance a nodos (CU-06) |
+| Estrategias de ahorro de consumo | Sí | Deep sleep, ULP y envío por lotes (CU-07) |
+
+### 8.1. Punto de acceso y configuración
+
+![Interfaz de configuración del punto de acceso](docs/img/configuracion-ap.jpg)
+
+La configuración permite definir los parámetros del sistema y el rol del dispositivo (nodo o gateway). Los parámetros persisten en NVS. Fuente: memoria p. 8 y presentación diap. 5.
+
+### 8.2. Plataforma IoT: paneles y reglas
+
+![Panel de ThingsBoard](docs/img/thingsboard.jpg)
+
+ThingsBoard muestra las lecturas por nodo y su evolución. Las reglas documentadas procesan telemetrías, generan alarmas, calculan medias por ubicación y gestionan comandos de Telegram.
+
+[Ver captura de la cadena de reglas de telemetría y alarmas](docs/img/reglas-alarmas.png).
+
+### 8.3. Telegram
+
+El bot envía telemetría y notificaciones, y admite consultas de la última lectura mediante `/info <deviceName>`.
+
+[Ver captura de una consulta real al bot](docs/img/telegram.jpg).
+
+### 8.4. OTA y bajo consumo
+
+La presentación (diap. 8) muestra registros de comprobación de versiones OTA, sin una actualización nueva en esa captura. Se debe aportar una prueba de actualización completa y confirmar si afecta también a los nodos sensores.
+
+La diapositiva 9 reporta 15 µA en deep sleep, 85 mA en modo activo, un ciclo de actividad del 2,17 % y una corriente media de 1,86 mA por nodo. Estas cifras son valores declarados en la presentación; no se aporta método de medición, por lo que no deben considerarse medidas verificadas del conjunto con sensores. Pendiente: medir consumo real y duración de batería bajo condiciones especificadas.
+
+## 9. Limitaciones y aspectos de mejora
+
+| Limitación / aspecto pendiente | Impacto | Mejora propuesta |
+| --- | --- | --- |
+| Prototipo de dos dispositivos | No acredita escalabilidad en un campus completo | Ampliar la red y realizar pruebas de cobertura y carga |
+| Búfer de 350 lecturas | Capacidad temporal limitada sin conexión | Validar comportamiento ante desconexiones prolongadas y recuperación |
+| Montaje sobre protoboard | Falta evidencia de protección para exteriores | Diseñar una envolvente y validar instalación exterior |
+| Consumo y autonomía no verificados con metodología | No se puede dimensionar con seguridad la alimentación autónoma | Medir corriente y autonomía del dispositivo completo |
+| Calibración no documentada | Exactitud de las magnitudes no establecida | Contrastar sensores con referencias y documentar calibración |
+
+La primera limitación y la capacidad del búfer proceden de las fuentes; las restantes mejoras son propuestas para completar la validación del prototipo, no fallos constatados por los autores.
+
+## 10. Coste y dedicación reales
+
+### 10.1. Coste en materiales
+
+| Componente | Cantidad | Origen | Coste unitario real (€) | Importe pagado (€) | Reposición estimada (€) |
+| --- | ---: | --- | ---: | ---: | ---: |
+| ESP32-WROOM-32 | 2 | Inventario SBC | ND | ND | ND |
+| Pmod HYGRO | 2 | Inventario SBC | ND | ND | ND |
+| Pmod AQS | 2 | Inventario SBC | ND | ND | ND |
+| Pmod MIC3 | 2 | Inventario SBC | ND | ND | ND |
+| Pmod ALS | 2 | Inventario SBC | ND | ND | ND |
+| Protoboard | 2 | Inventario SBC | ND | ND | ND |
+| Cables Dupont | ND | Inventario SBC | ND | ND | ND |
+| **Total** | | | | **ND** | **ND** |
+
+ND = no disponible. La memoria indica disponibilidad en el inventario, pero no especifica gasto efectivo ni precios. No se ha supuesto un coste de 0 €.
+
+### 10.2. Horas de trabajo reales (horas-persona)
+
+| Actividad | Andrei | Leonardo | Gabriel | Santiago | Total (h) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Selección de hardware | ND | ND | ND | ND | ND |
+| Código de sensores | ND | ND | ND | ND | ND |
+| Red mesh | ND | ND | ND | ND | ND |
+| Integración y OTA | ND | ND | ND | ND | ND |
+| ThingsBoard y Telegram | ND | ND | ND | ND | ND |
+| Pruebas, documentación y presentación | ND | ND | ND | ND | ND |
+| **Total** | **ND** | **ND** | **ND** | **ND** | **ND** |
+
+La memoria contiene una planificación de siete semanas, no un registro de horas reales. Pendiente de completar a partir de la dedicación efectiva del equipo.
+
+## 11. Reproducción del proyecto (recomendado)
+
+- **Entorno:** Espressif-IDE, ESP-IDF y FreeRTOS.
+- **Componentes propios documentados:** `wmesh` y `thingsboard` (v0.1.0, según la presentación).
+- **Protocolos e interfaces:** Wi-Fi, ESP-NOW, MQTT, HTTP, SNTP, I²C y SPI.
+- **Configuración:** NVS y servidor web integrado.
+- **Compilación, carga y versiones exactas:** pendientes de revisar el repositorio y el código fuente. No publicar claves de red, contraseñas ni tokens.
 
 ---
 
-**Version**: 0.1.0  
-**Last Updated**: December 2025
+**Fuentes de este ejemplo:** memoria `ProyectoFinalSBCM02.docx` (pp. 1–8) y presentación `PresentacionSBCM02.pptx` (diap. 3–10). Las fotografías y capturas se han extraído de los documentos originales. Los casos de uso, la tabla de retos y el borrador de arquitectura se han organizado para este README.
